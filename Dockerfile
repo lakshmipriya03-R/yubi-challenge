@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jdk-alpine
+FROM eclipse-temurin:17.0.10_7-jdk-alpine
 WORKDIR /app
 COPY junit-platform-console-standalone.jar .
 COPY sqlite-jdbc.jar .
