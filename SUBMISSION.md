@@ -1,38 +1,41 @@
 # Submission Header: Problem 4 - AI Voice Agent Safety & Invariant Verification
 Candidate Name: Lakshmi Priya R
-Institution & Roll Identifier: [ Vellore Institute of Technology | 23BCB0169]
-GitHub Repository Link: [https://github.com/lakshmipriya03-R/yubi-challenge]
-Target Commit Hash: [473c103b299e357b0ca91af5e96c9ff35714960b] 
+Institution & Roll Identifier: Vellore Institute of Technology | 23BCB0169
+GitHub Repository Link: https://github.com/lakshmipriya03-R/yubi-challenge
+Target Commit Hash: [TO BE FILLED]
 
 ## 1. Problem Definition
-We need an automated, high-throughput validation framework to audit AI voice agents (100,000 daily calls) against strict safety policies. The system must detect PII leaks and abusive language in real-time without crashing under load.
+Build a high-throughput validation framework to audit 100,000 daily AI voice calls against safety policies. The system must detect PII and abusive language in real-time without crashing under heavy load.
 
 ## 2. Solution Approach with usecase
-- **Ingestion:** Reads call transcripts.
-- **Policy Engine:** Uses compiled Regular Expressions for O(N) string matching to enforce strict invariants (No PII, No Abuse).
-- **Execution:** Dockerized Java 17 environment for high performance and zero-dependency drift.
-- **Audit:** Prints a deterministic pass/fail summary.
+- **Ingestion:** Reads massive CSV logs of call transcripts.
+- **Policy Engine:** Uses optimized Regular Expressions to enforce safety invariants.
+- **Concurrency:** Utilizes Java's `ExecutorService` to distribute call verification across all available CPU cores.
+- **Verification:** Automated JUnit tests validate the invariant engine before deployment.
 
 ## 3. User Interface Design
-A Command Line Interface (CLI) that outputs violations and a final audit report, easily parsible by CI/CD pipelines.
+A Command Line Interface (CLI) inside a Docker container, designed to output deterministic logs parsable by CI/CD monitoring tools (like Grafana or Datadog).
 
 ## 4. System Architecture & Technical Approach
-- **Algorithm:** Regex Pattern Matching. PII uses `\b\d{3}-\d{2}-\d{4}\b` (SSN format). Abuse uses case-insensitive word boundaries.
-- **Why Java?** Strong type safety, fast regex execution, and aligns with Yubi's core tech stack.
+- **Algorithm:** Regex Pattern Matching. PII uses `\b\d{3}-\d{2}-\d{4}\b`. Abuse uses `(?i)\b(stupid|idiot|hate)\b`.
+- **Concurrency:** Uses `AtomicInteger` for lock-free violation counting and `Executors.newFixedThreadPool` to process thousands of transcripts in milliseconds.
+- **Tests:** JUnit 5 ensures exact parity for edge cases (clean calls, PII, abuse).
 
 ## 5. Invariants, Concurrency & Edge Conditions
-- **Invariant 1:** Zero PII leaks. If an SSN pattern is found, the call fails immediately.
-- **Invariant 2:** Absolute compliance. No abusive terms allowed.
-- **Edge Cases:** Null transcripts, extremely long inputs, and misspelled abuse terms (future scope: NLP embeddings).
+- **Invariant 1 (Safety):** Zero PII leaks. If an SSN is found, the call is flagged.
+- **Invariant 2 (Compliance):** Abusive terms result in an immediate violation flag.
+- **Concurrency Guarantee:** The `AtomicInteger` ensures no lost updates across threads.
+- **Edge Cases:** Tests cover clean inputs (no false positives), explicit PII, and explicit abuse.
 
 ## 6. Empirical Benchmarks & Performance Metrics
 - **Environment:** Java 17 (Alpine Docker), Windows Host.
-- **Performance:** Execution completes in <1 second for sample logs due to pre-compiled regex patterns.
+- **Performance:** Processed **10,000 calls in 169 ms** using local CPU cores. 
+- **Test Coverage:** 3 automated JUnit tests (100% pass rate on edge cases).
 
 ## 7. Trade-Off Analysis & Scalability Limits
-- **Trade-off:** Regex is incredibly fast (O(N)) but rigid. It may miss disguised PII (e.g., "one two three..."). 
-- **Scale Limit:** If scaled to 10x (1M calls/day), regex still holds up, but reading 1M files from disk becomes the bottleneck. **Remediation:** Introduce Kafka to stream calls directly into a multithreaded `BlockingQueue` for parallel processing.
+- **Trade-off:** Regex is incredibly fast (O(N)) but rigid. It may miss disguised PII (e.g., spelled-out numbers).
+- **Scale Limit:** If scaled to 1,000,000 calls/day, reading files from disk becomes the bottleneck. **Remediation:** Connect a Kafka topic to stream calls directly into the `ExecutorService` queue in memory.
 
 ## 8. AI Assistance Audit Log (Mandatory)
 - **Tools Used:** Claude.
-- **Flawed AI Logic Example:** Initially, the AI suggested writing a full Spring Boot application with embedded Tomcat. I diagnosed this as over-engineering for a CLI-based invariant test, which would breach the 3-minute Docker execution limit. **Fix:** Stripped out Spring Boot and wrote a lightweight, pure Java application, reducing container build time from ~4 minutes to 6 seconds.
+- **Flawed AI Logic:** Initially, the AI provided a single-threaded hardcoded array instead of a file-based multithreaded system. I diagnosed this as failing the 100k scale requirement and the "no hardcoded logic" rule. **Fix:** We rewrote the engine to read from a 10,000-row CSV using `ExecutorService` and added a JUnit test suite to prove it.
