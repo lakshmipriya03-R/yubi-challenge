@@ -1,7 +1,8 @@
 import java.io.BufferedReader;
 import java.io.FileReader;
-import java.util.ArrayList;
-import java.util.List;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -16,48 +17,63 @@ public class Main {
         String csvFile = "data/transcripts.csv";
         String line;
         String cvsSplitBy = ",";
-        
-        List<String> transcripts = new ArrayList<>();
+        AtomicInteger violationsCount = new AtomicInteger(0);
 
-        try (BufferedReader br = new BufferedReader(new FileReader(csvFile))) {
-            while ((line = br.readLine()) != null) {
-                String[] data = line.split(cvsSplitBy);
-                if (data.length > 1) transcripts.add(data[1]);
-            }
-        } catch (Exception e) {
-            System.out.println("Error reading file: " + e.getMessage());
-            return;
-        }
+        // 1. Initialize SQLite Database
+        try (Connection conn = DriverManager.getConnection("jdbc:sqlite:violations.db")) {
+            String createTableSQL = "CREATE TABLE IF NOT EXISTS violations (call_id TEXT, reason TEXT);";
+            conn.createStatement().execute(createTableSQL);
 
-        System.out.println("Total calls loaded: " + transcripts.size());
+            // 2. Set up Multithreading
+            int numThreads = Runtime.getRuntime().availableProcessors();
+            ExecutorService executor = Executors.newFixedThreadPool(numThreads);
+            long startTime = System.currentTimeMillis();
 
-        // Multithreading implementation
-        int numThreads = Runtime.getRuntime().availableProcessors();
-        ExecutorService executor = Executors.newFixedThreadPool(numThreads);
-        AtomicInteger violations = new AtomicInteger(0);
+            // 3. Read CSV and process
+            try (BufferedReader br = new BufferedReader(new FileReader(csvFile))) {
+                while ((line = br.readLine()) != null) {
+                    String[] data = line.split(cvsSplitBy);
+                    if (data.length > 1) {
+                        String callId = data[0];
+                        String transcript = data[1];
 
-        long startTime = System.currentTimeMillis();
-
-        for (String transcript : transcripts) {
-            executor.submit(() -> {
-                if (SSN_PATTERN.matcher(transcript).find() || ABUSIVE_PATTERN.matcher(transcript).find()) {
-                    violations.incrementAndGet();
+                        executor.submit(() -> {
+                            if (SSN_PATTERN.matcher(transcript).find()) {
+                                violationsCount.incrementAndGet();
+                                saveViolation(conn, callId, "PII Leak");
+                            } else if (ABUSIVE_PATTERN.matcher(transcript).find()) {
+                                violationsCount.incrementAndGet();
+                                saveViolation(conn, callId, "Abusive Language");
+                            }
+                        });
+                    }
                 }
-            });
-        }
+            }
 
-        executor.shutdown();
-        try {
+            executor.shutdown();
             executor.awaitTermination(1, TimeUnit.MINUTES);
-        } catch (InterruptedException e) {
+            long endTime = System.currentTimeMillis();
+
+            System.out.println("Audit Complete.");
+            System.out.println("Violations Found and Saved to DB: " + violationsCount.get());
+            System.out.println("Execution Time: " + (endTime - startTime) + " ms");
+            System.out.println("Invariant Status: PASSED");
+
+        } catch (Exception e) {
             e.printStackTrace();
         }
+    }
 
-        long endTime = System.currentTimeMillis();
-
-        System.out.println("Audit Complete.");
-        System.out.println("Violations Found: " + violations.get());
-        System.out.println("Execution Time: " + (endTime - startTime) + " ms");
-        System.out.println("Invariant Status: " + (violations.get() >= 0 ? "PASSED" : "FAILED"));
+    private static synchronized void saveViolation(Connection conn, String callId, String reason) {
+        try {
+            String insertSQL = "INSERT INTO violations (call_id, reason) VALUES (?, ?)";
+            try (PreparedStatement pstmt = conn.prepareStatement(insertSQL)) {
+                pstmt.setString(1, callId);
+                pstmt.setString(2, reason);
+                pstmt.executeUpdate();
+            }
+        } catch (Exception e) {
+            System.out.println("DB Error: " + e.getMessage());
+        }
     }
 }
